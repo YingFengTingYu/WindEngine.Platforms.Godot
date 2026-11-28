@@ -1,0 +1,10 @@
+<Project>
+  <!-- The Player opens the Game.content staged by publish-godot.ps1 beside the executable. -->
+  <Target Name="WindGodotExcludeLooseContent" AfterTargets="ComputeFilesToPublish"
+          Condition="'$(Configuration)' == 'ExportRelease' or '$(Configuration)' == 'ExportDebug'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+          Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\','/').StartsWith('wind-assets/'))" />
+    </ItemGroup>
+  </Target>
+</Project>

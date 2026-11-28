@@ -1,0 +1,11 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0-rc.1">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/platforms/WindEngine.Platforms.Godot/WindEngine.Platforms.Godot.csproj" />
+    <ProjectReference Include="../../src/animations/WindEngine.Spine/WindEngine.Spine.csproj" />
+  </ItemGroup>
+  <Import Project="../../build/Godot.Export.targets" />
+</Project>
