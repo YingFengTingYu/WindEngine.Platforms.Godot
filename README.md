@@ -2,9 +2,13 @@
 
 Windows x64 宿主使用 Godot 4.8 RC1 .NET 的 Compatibility 渲染器。游戏沿用 WindEngine 的 `App`、资源包和存档接口。Godot 用 `RenderingServer` 提交 2D 绘制，用 `ArrayMesh` 和空间着色器绘制 3D 网格。当前发行预设和独立 Player 验收覆盖 Windows x64。
 
+## 准备 WindEngine
+
+使用 [WindEngine](https://github.com/YingFengTingYu/WindEngine) 的 `bf51292` 或包含同等宿主接口的更新版本。默认将两个仓库克隆到同一父目录，核心仓库的目录名为 `WindEngine`。如果核心仓库位于其他位置，在运行构建命令或启动编辑器前将 `WindEngineSourceRoot` 环境变量设为该仓库的绝对路径。
+
 ## 构建示例
 
-安装 .NET 10 SDK 或兼容的更新版本、Godot 4.8 RC1 .NET 编辑器和同版本的 .NET Windows 导出模板。将环境变量 `GODOT4` 设为编辑器可执行文件路径，或把编辑器路径作为 `-Godot` 参数传入。在仓库根目录运行
+安装 .NET 10 SDK 或兼容的更新版本、Godot 4.8 RC1 .NET 编辑器和同版本的 .NET Windows 导出模板。将环境变量 `GODOT4` 设为编辑器可执行文件路径，或把编辑器路径作为 `-Godot` 参数传入。在本仓库根目录使用 PowerShell 7 执行。
 
 ```powershell
 ./build/publish-godot.ps1 -Verify
@@ -14,7 +18,7 @@ Windows x64 宿主使用 Godot 4.8 RC1 .NET 的 Compatibility 渲染器。游戏
 
 ## 接入游戏
 
-参考 [Hello.Godot](../samples/Hello.Godot)。Godot C# 项目引用游戏客户端及 `WindEngine.Platforms.Godot`，导入 [Godot.Export.targets](../build/Godot.Export.targets)，并保留与项目同名的解决方案供编辑器导出。在主场景的 `Node2D` 中创建 `GodotGameHost`，传入游戏的逻辑宽高和 `App` 工厂，并转发帧更新、输入、通知和退出事件。游戏默认使用该 Godot 项目的 `user://` 保存进度。
+参考 [Hello.Godot](samples/Hello.Godot)。Godot C# 项目引用游戏客户端及 `WindEngine.Platforms.Godot`，导入 [Godot.Export.targets](build/Godot.Export.targets)，并保留与项目同名的解决方案供编辑器导出。在主场景的 `Node2D` 中创建 `GodotGameHost`，传入游戏的逻辑宽高和 `App` 工厂，并转发帧更新、输入、通知和退出事件。游戏默认使用该 Godot 项目的 `user://` 保存进度。
 
 运行 `./build/publish-godot.ps1 -Project ./MyGame/MyGame.csproj -Output ./artifacts/my-game/MyGame.exe` 即可导出。通用脚本的 `-Verify` 用于实现了示例验收协议的 Player。游戏可以在自己的发布脚本中启动导出产物并检查实际玩法。
 
@@ -22,7 +26,7 @@ Windows x64 宿主使用 Godot 4.8 RC1 .NET 的 Compatibility 渲染器。游戏
 
 ## 为 WindFX 提供 Godot 着色器
 
-对带有 shader 的每个 WindFX pass，在 Godot 游戏项目中提供 `res://WindEngine/Effects/<Effect>/<Technique>/<Pass>.gdshader`。名称和大小写与 bundle 一致。宿主优先使用游戏里的文件，再查找宿主程序集内置的同名实现。内置的 [Spine 双色着色器](../src/platforms/WindEngine.Platforms.Godot/Shaders/Effects/SpineTwoColor/Default/TwoColor.gdshader) 对应 `SpineTwoColor/Default/TwoColor`。
+对带有 shader 的每个 WindFX pass，在 Godot 游戏项目中提供 `res://WindEngine/Effects/<Effect>/<Technique>/<Pass>.gdshader`。名称和大小写与 bundle 一致。宿主优先使用游戏里的文件，再查找宿主程序集内置的同名实现。内置的 [Spine 双色着色器](src/platforms/WindEngine.Platforms.Godot/Shaders/Effects/SpineTwoColor/Default/TwoColor.gdshader) 对应 `SpineTwoColor/Default/TwoColor`。
 
 2D 效果使用 `canvas_item`，输入纹理来自 `TEXTURE`，顶点色使用预乘 alpha。通过 `uniform vec4 wind_constants[16]` 读取 WindFX pass 的常量。需要支持 Multiply、Screen 或 SourceAlphaDestinationAlpha 时，在 `fragment()` 最后保留一行 `// WIND_COMPOSITE` 供宿主插入目标颜色混合。
 

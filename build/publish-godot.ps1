@@ -2,9 +2,13 @@ param(
     [string]$Godot = $env:GODOT4,
     [string]$Project = "$PSScriptRoot/../samples/Hello.Godot/Hello.Godot.csproj",
     [string]$Output = "$PSScriptRoot/../artifacts/godot-player/Hello.exe",
+    [string]$WindEngineSourceRoot = $env:WindEngineSourceRoot,
     [switch]$Verify
 )
 $ErrorActionPreference = 'Stop'
+if (!$WindEngineSourceRoot) { $WindEngineSourceRoot = "$PSScriptRoot/../../WindEngine" }
+$WindEngineSourceRoot = (Resolve-Path -LiteralPath $WindEngineSourceRoot).Path
+$packer = Join-Path $WindEngineSourceRoot 'tools/WindEngine.Pack/WindEngine.Pack.csproj'
 if (!$Godot) { $Godot = (Get-Command godot -ErrorAction Stop).Source }
 $editor = (Get-Command $Godot -ErrorAction Stop).Source
 $console = Join-Path (Split-Path $editor) ([IO.Path]::GetFileNameWithoutExtension($editor) + '_console.exe')
@@ -19,16 +23,18 @@ $data = Join-Path $projectDir 'BuildData'
 $stage = Join-Path $data ([Guid]::NewGuid().ToString('N'))
 $exportDir = Join-Path $outputDir ('.godot-export-' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $stage,$exportDir -Force
+$previousSourceRoot = $env:WindEngineSourceRoot
+$env:WindEngineSourceRoot = $WindEngineSourceRoot
 try {
     # Keep staging out of the Godot asset database and load the final archive by file range.
     $null = New-Item -ItemType File -Path "$data/.gdignore" -Force
     dotnet publish $game -c Release -o $stage -p:NuGetAudit=false -p:WindEnginePublishContentArchive=false -p:_WindOwnNoticeCopyMode=PreserveNewest --nologo
     if ($LASTEXITCODE) { throw 'Godot game assembly build failed.' }
     if (!(Test-Path -LiteralPath "$stage/wind-assets/engine.catalog")) { throw 'Missing engine.catalog in game output.' }
-    dotnet run --project "$PSScriptRoot/../tools/WindEngine.Pack" -c Release -p:NuGetAudit=false -- content "$stage/wind-assets" "$stage/Game.content"
+    dotnet run --project $packer -c Release -p:NuGetAudit=false -- content "$stage/wind-assets" "$stage/Game.content"
     if ($LASTEXITCODE) { throw 'Godot Game.content build failed.' }
     [IO.File]::Move("$stage/Game.content","$data/Game.content",$true)
-    dotnet run --no-build --project "$PSScriptRoot/../tools/WindEngine.Pack" -c Release -- check-godot-shaders "$data/Game.content" "$projectDir/WindEngine/Effects" "$PSScriptRoot/../src/platforms/WindEngine.Platforms.Godot/Shaders/Effects" | ForEach-Object { Write-Warning $_ }
+    dotnet run --project "$PSScriptRoot/../tools/WindEngine.Godot.ShaderCheck" -c Release -p:NuGetAudit=false -- "$data/Game.content" "$projectDir/WindEngine/Effects" "$PSScriptRoot/../src/platforms/WindEngine.Platforms.Godot/Shaders/Effects" | ForEach-Object { Write-Warning $_ }
     if ($LASTEXITCODE) { throw 'Unable to inspect packaged Godot effects.' }
     & $editor --headless --path $projectDir --import | Out-Host
     if ($LASTEXITCODE) { throw 'Godot resource import failed.' }
@@ -53,6 +59,7 @@ try {
     Copy-Item -LiteralPath "$data/Game.content" -Destination $outputDir -Force
     if (Test-Path -LiteralPath "$stage/licenses") { Copy-Item -LiteralPath "$stage/licenses" -Destination $outputDir -Force -Recurse }
 } finally {
+    $env:WindEngineSourceRoot = $previousSourceRoot
     $resolved = (Resolve-Path -LiteralPath $stage).Path
     if ([IO.Path]::GetDirectoryName($resolved) -ne (Resolve-Path -LiteralPath $data).Path) { throw "Unexpected staging path: $resolved" }
     Remove-Item -LiteralPath $resolved -Recurse -Force

@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <Version>0.1.0-dev.64</Version>
     <Description>Godot RenderingServer host for WindEngine games.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../WindEngine/WindEngine.csproj" />
+    <ProjectReference Include="$(WindEngineSourceRoot)/src/WindEngine/WindEngine.csproj" />
     <PackageReference Include="GodotSharp" Version="4.8.0-rc.1" />
     <EmbeddedResource Include="Shaders/**/*.gdshader" />
   </ItemGroup>

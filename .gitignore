@@ -1,0 +1,10 @@
+[Bb]in/
+[Oo]bj/
+/artifacts/
+.vs/
+.idea/
+*.user
+*.suo
+*.log
+*.nupkg
+*.snupkg

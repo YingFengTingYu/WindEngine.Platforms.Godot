@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/platforms/WindEngine.Platforms.Godot/WindEngine.Platforms.Godot.csproj" />
-    <ProjectReference Include="../../src/animations/WindEngine.Spine/WindEngine.Spine.csproj" />
+    <ProjectReference Include="$(WindEngineSourceRoot)/src/animations/WindEngine.Spine/WindEngine.Spine.csproj" />
   </ItemGroup>
   <Import Project="../../build/Godot.Export.targets" />
 </Project>
