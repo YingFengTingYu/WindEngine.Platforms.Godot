@@ -26,6 +26,17 @@ internal sealed class GodotInput(Node2D host) : IInputSource, ITextInputHandler,
         (JoyButton.DpadLeft, InputGamePadButtons.DPadLeft), (JoyButton.DpadRight, InputGamePadButtons.DPadRight),
         (JoyButton.DpadUp, InputGamePadButtons.DPadUp), (JoyButton.DpadDown, InputGamePadButtons.DPadDown)
     ];
+    public bool SupportsGamepadVibration => true;
+    public GamepadCapabilities GetGamepadCapabilities(InputGamePadState state) =>
+        new(true, GInput.GetJoyName(state.DeviceId), GInput.HasJoyVibration(state.DeviceId) ? GamepadRumble.DualMotor : GamepadRumble.None);
+    public void SetGamepadVibration(int id, TimeSpan duration) => SetGamepadVibration(id, 0.5f, 0.5f, duration);
+    public bool SetGamepadVibration(int id, float low, float high, TimeSpan duration)
+    {
+        if (!GInput.HasJoyVibration(id)) return false;
+        if (duration <= TimeSpan.Zero || (low == 0 && high == 0)) GInput.StopJoyVibration(id);
+        else GInput.StartJoyVibration(id, high, low, (float)Math.Clamp(duration.TotalSeconds, 0.001, 5));
+        return true;
+    }
     public InputGamePadState GetGamePadState() => GetGamePads()[0];
     public InputGamePadFrame GetGamePads()
     {
