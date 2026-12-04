@@ -11,21 +11,60 @@ internal sealed class GodotInput(Node2D host) : IInputSource, ITextInputHandler,
     public bool TryDequeueInputEvent(out InputEvent value) => events.TryDequeue(out value);
     private InputKeyboardState keys = InputKeyboardState.Empty;
     private int wheel;
-    public int? MaximumTouchCount => 0;
-    public IReadOnlyList<InputTouch> GetTouchState() => Array.Empty<InputTouch>();
+    private int horizontalWheel;
+    private readonly Dictionary<int, InputTouch> touches = new();
+    public int? MaximumTouchCount => DisplayServer.IsTouchscreenAvailable() ? null : 0;
+    public IReadOnlyList<InputTouch> GetTouchState() => touches.Values.ToArray();
     public void SetTouchDisplaySize(int width, int height) { }
-    public InputGamePadState GetGamePadState() => default;
+    private static readonly (JoyButton Button, InputGamePadButtons Flag)[] PadButtons =
+    [
+        (JoyButton.A, InputGamePadButtons.A), (JoyButton.B, InputGamePadButtons.B),
+        (JoyButton.X, InputGamePadButtons.X), (JoyButton.Y, InputGamePadButtons.Y),
+        (JoyButton.Start, InputGamePadButtons.Start), (JoyButton.Back, InputGamePadButtons.Back),
+        (JoyButton.LeftStick, InputGamePadButtons.LeftStick), (JoyButton.RightStick, InputGamePadButtons.RightStick),
+        (JoyButton.LeftShoulder, InputGamePadButtons.LeftShoulder), (JoyButton.RightShoulder, InputGamePadButtons.RightShoulder),
+        (JoyButton.DpadLeft, InputGamePadButtons.DPadLeft), (JoyButton.DpadRight, InputGamePadButtons.DPadRight),
+        (JoyButton.DpadUp, InputGamePadButtons.DPadUp), (JoyButton.DpadDown, InputGamePadButtons.DPadDown)
+    ];
+    public InputGamePadState GetGamePadState() => GetGamePads()[0];
+    public InputGamePadFrame GetGamePads()
+    {
+        InputGamePadFrame frame = default;
+        int slot = 0;
+        foreach (int id in GInput.GetConnectedJoypads())
+        {
+            InputGamePadButtons buttons = default;
+            foreach (var (button, flag) in PadButtons)
+                if (GInput.IsJoyButtonPressed(id, button)) buttons |= flag;
+            frame[slot++] = new InputGamePadState(id, buttons,
+                new(GInput.GetJoyAxis(id, JoyAxis.LeftX), -GInput.GetJoyAxis(id, JoyAxis.LeftY)),
+                GInput.GetJoyAxis(id, JoyAxis.TriggerLeft), GInput.GetJoyAxis(id, JoyAxis.TriggerRight),
+                new(GInput.GetJoyAxis(id, JoyAxis.RightX), -GInput.GetJoyAxis(id, JoyAxis.RightY)));
+            if (slot == InputGamePadFrame.Capacity) break;
+        }
+        return frame;
+    }
     public InputKeyboardState GetKeyboardState() => keys;
     public InputMouseState GetMouseState()
     {
         var p = host.GetViewport().GetMousePosition();
-        return new InputMouseState(new(p.X, p.Y), Button(MouseButton.Left), Button(MouseButton.Right), wheel);
+        return new InputMouseState(new(p.X, p.Y), Button(MouseButton.Left), Button(MouseButton.Right), wheel)
+        {
+            MiddleButton = Button(MouseButton.Middle), XButton1 = Button(MouseButton.Xbutton1),
+            XButton2 = Button(MouseButton.Xbutton2), HorizontalScrollWheelValue = horizontalWheel
+        };
     }
     private static InputButtonState Button(MouseButton button) => GInput.IsMouseButtonPressed(button) ? InputButtonState.Pressed : InputButtonState.Released;
     internal void Handle(global::Godot.InputEvent input)
     {
+        if (input is InputEventScreenTouch finger)
+            Touch(finger.Index, finger.Position, finger.Canceled ? InputTouchState.Invalid : finger.Pressed ? InputTouchState.Pressed : InputTouchState.Released);
+        if (input is InputEventScreenDrag drag)
+            Touch(drag.Index, drag.Position, InputTouchState.Moved);
         if (input is InputEventMouseButton { Pressed: true } mouse)
         {
+            if (mouse.ButtonIndex == MouseButton.WheelLeft) horizontalWheel -= 120;
+            if (mouse.ButtonIndex == MouseButton.WheelRight) horizontalWheel += 120;
             if (mouse.ButtonIndex == MouseButton.WheelUp) wheel += 120;
             if (mouse.ButtonIndex == MouseButton.WheelDown) wheel -= 120;
         }
@@ -34,7 +73,13 @@ internal sealed class GodotInput(Node2D host) : IInputSource, ITextInputHandler,
             var mask = pointer.ButtonMask;
             var left = (mask & MouseButtonMask.Left) != 0 ? InputButtonState.Pressed : InputButtonState.Released;
             var right = (mask & MouseButtonMask.Right) != 0 ? InputButtonState.Pressed : InputButtonState.Released;
-            events.Enqueue(InputEvent.Mouse(new(new(pointer.Position.X, pointer.Position.Y), left, right, wheel)));
+            events.Enqueue(InputEvent.Mouse(new InputMouseState(new(pointer.Position.X, pointer.Position.Y), left, right, wheel)
+            {
+                MiddleButton = (mask & MouseButtonMask.Middle) != 0 ? InputButtonState.Pressed : default,
+                XButton1 = (mask & MouseButtonMask.MbXbutton1) != 0 ? InputButtonState.Pressed : default,
+                XButton2 = (mask & MouseButtonMask.MbXbutton2) != 0 ? InputButtonState.Pressed : default,
+                HorizontalScrollWheelValue = horizontalWheel
+            }));
         }
         if (input is not InputEventKey key) return;
         var mapped = key.Keycode switch {
@@ -53,12 +98,21 @@ internal sealed class GodotInput(Node2D host) : IInputSource, ITextInputHandler,
         if (Enabled && key.Pressed && key.Unicode >= 32 && !key.CtrlPressed && !key.MetaPressed)
             TextInput?.Invoke(this, new TextInputReceivedEventArgs(char.ConvertFromUtf32((int)key.Unicode)));
     }
+    private void Touch(int id, global::Godot.Vector2 point, InputTouchState state)
+    {
+        InputPoint position = new(point.X, point.Y);
+        bool tracked = touches.TryGetValue(id, out var previous);
+        if (!tracked && state != InputTouchState.Pressed) return;
+        InputTouch touch = new(id, position, tracked ? previous.Position : position, tracked, state);
+        if (state is InputTouchState.Invalid or InputTouchState.Released) touches.Remove(id);
+        else touches[id] = touch;
+        events.Enqueue(InputEvent.Touch(touch));
+    }
     internal void LostFocus()
     {
         held.Clear(); events.Clear(); keys = InputKeyboardState.Empty;
-        events.Enqueue(InputEvent.Keyboard(keys));
-        var mouse = GetMouseState();
-        events.Enqueue(InputEvent.Mouse(new(mouse.Position, InputButtonState.Released, InputButtonState.Released, wheel)));
+        touches.Clear();
+        events.Enqueue(new InputEvent { Kind = InputEventKind.Reset, MouseState = GetMouseState() });
     }
     public bool Enabled { get; private set; }
     public int VirtualKeyboardHeight => 0;
