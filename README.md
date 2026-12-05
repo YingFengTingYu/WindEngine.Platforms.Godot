@@ -24,6 +24,8 @@ Windows x64 宿主使用 Godot 4.8 RC1 .NET 的 Compatibility 渲染器。游戏
 
 同一目标上连续提交的 3D 网格共享深度缓冲。需要互相遮挡的模型应连续绘制，然后绘制 2D 界面。如果在两组模型之间插入 2D 绘制，后续模型使用新的深度缓冲，按提交顺序覆盖界面。
 
+麦克风采集需要在游戏的项目设置中启用 `audio/driver/enable_input`。宿主用静音总线上的 `AudioEffectCapture` 读取输入，经 `App.Microphone` 提供单声道 PCM16。
+
 ## 为 WindFX 提供 Godot 着色器
 
 对带有 shader 的每个 WindFX pass，在 Godot 游戏项目中提供 `res://WindEngine/Effects/<Effect>/<Technique>/<Pass>.gdshader`。名称和大小写与 bundle 一致。宿主优先使用游戏里的文件，再查找宿主程序集内置的同名实现。内置的 [Spine 双色着色器](src/platforms/WindEngine.Platforms.Godot/Shaders/Effects/SpineTwoColor/Default/TwoColor.gdshader) 对应 `SpineTwoColor/Default/TwoColor`。

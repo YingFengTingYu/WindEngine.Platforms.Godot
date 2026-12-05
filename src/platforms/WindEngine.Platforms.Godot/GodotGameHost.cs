@@ -29,6 +29,7 @@ public sealed class GodotGameHost : IDisposable
             graphics = new(node); input = new(node); audio = new(node);
             Game = createGame(new AppHostServices(graphics, input, new UserDataRegistry(storage.UserData), SetCursor, input, audio)
             {
+                OpenMicrophoneAsync = () => Task.FromResult<IMicrophoneCapture>(new GodotMicrophone(node)),
                 InstalledAssets = archive, Storage = storage, SystemLanguageProvider = () => global::Godot.OS.GetLocale().Replace('_','-')
             });
             Resize();
