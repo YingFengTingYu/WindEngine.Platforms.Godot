@@ -4,7 +4,7 @@ Windows x64 宿主使用 Godot 4.8 RC1 .NET 的 Compatibility 渲染器。游戏
 
 ## 准备 WindEngine
 
-使用 [WindEngine](https://github.com/YingFengTingYu/WindEngine) 的 `bf51292` 或包含同等宿主接口的更新版本。默认将两个仓库克隆到同一父目录，核心仓库的目录名为 `WindEngine`。如果核心仓库位于其他位置，在运行构建命令或启动编辑器前将 `WindEngineSourceRoot` 环境变量设为该仓库的绝对路径。
+使用 [WindEngine](https://github.com/YingFengTingYu/WindEngine) 的 `548ae6d` 或包含同等宿主接口的更新版本。默认将两个仓库克隆到同一父目录，核心仓库的目录名为 `WindEngine`。如果核心仓库位于其他位置，在运行构建命令或启动编辑器前将 `WindEngineSourceRoot` 环境变量设为该仓库的绝对路径。
 
 ## 构建示例
 
@@ -29,6 +29,8 @@ Windows x64 宿主使用 Godot 4.8 RC1 .NET 的 Compatibility 渲染器。游戏
 ## 为 WindFX 提供 Godot 着色器
 
 对带有 shader 的每个 WindFX pass，在 Godot 游戏项目中提供 `res://WindEngine/Effects/<Effect>/<Technique>/<Pass>.gdshader`。名称和大小写与 bundle 一致。宿主优先使用游戏里的文件，再查找宿主程序集内置的同名实现。内置的 [Spine 双色着色器](src/platforms/WindEngine.Platforms.Godot/Shaders/Effects/SpineTwoColor/Default/TwoColor.gdshader) 对应 `SpineTwoColor/Default/TwoColor`。
+
+多附件效果在片元着色器中声明 `uniform int wind_output;`，按从零开始的编号输出相应颜色。Compatibility 渲染器为每个附件分别执行一次绘制。额外采样纹理使用与 WindFX 参数同名的 `sampler2D`。[示例](samples/Hello.Godot/WindEngine/Effects/TwoTargets/Default/Sample.gdshader)
 
 2D 效果使用 `canvas_item`，输入纹理来自 `TEXTURE`，顶点色使用预乘 alpha。通过 `uniform vec4 wind_constants[16]` 读取 WindFX pass 的常量。需要支持 Multiply、Screen 或 SourceAlphaDestinationAlpha 时，在 `fragment()` 最后保留一行 `// WIND_COMPOSITE` 供宿主插入目标颜色混合。
 

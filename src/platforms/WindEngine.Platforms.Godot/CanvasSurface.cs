@@ -10,6 +10,7 @@ internal sealed class CanvasSurface : IDisposable
     private readonly Rid parent;
     private readonly List<Rid> items = new();
     private readonly List<ShaderMaterial> materials = new();
+    private readonly List<IReadOnlyDictionary<string, Image>> previousTextures = new();
     private readonly List<Resource> retained = new();
     private int used;
     private int generation = -1;
@@ -43,7 +44,7 @@ internal sealed class CanvasSurface : IDisposable
         used = 0;
         retained.Clear();
     }
-    internal Rid Next(int frame, ShaderMaterial material, Texture2D texture, global::Godot.Vector4[] constants = null)
+    internal Rid Next(int frame, ShaderMaterial material, Texture2D texture, global::Godot.Vector4[] constants = null, IReadOnlyDictionary<string, Image> textures = null, int output = -1)
     {
         Begin(frame);
         if (used == items.Count)
@@ -55,12 +56,21 @@ internal sealed class CanvasSurface : IDisposable
             RS.CanvasItemSetDefaultTextureRepeat(rid, RS.CanvasItemTextureRepeat.Disabled);
             items.Add(rid);
             materials.Add(null);
+            previousTextures.Add(null);
         }
         if (constants != null)
         {
             var local = materials[used] ??= new ShaderMaterial();
+            if (previousTextures[used] is { } old)
+                foreach (string name in old.Keys)
+                    if (textures == null || !textures.ContainsKey(name)) local.SetShaderParameter(name, default);
+            previousTextures[used] = textures;
             local.Shader = material.Shader;
+            if (output >= 0) local.SetShaderParameter("wind_output", output);
             local.SetShaderParameter("wind_constants", constants);
+            if (textures != null)
+                foreach (var pair in textures)
+                    local.SetShaderParameter(pair.Key, GodotGraphicsDriver.AsImage(pair.Value).Texture);
             material = local;
         }
         var item = items[used++];

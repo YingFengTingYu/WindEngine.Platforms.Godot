@@ -31,6 +31,8 @@ public partial class Player : Node2D
                     if (Math.Abs(got.R-expected.R) + Math.Abs(got.G-expected.G) + Math.Abs(got.B-expected.B) > .08f)
                         throw new InvalidOperationException($"Pixel ({x},{y}) = {got}, expected {expected}.");
                 }
+                Expect(96,498,Colors.Cyan); Expect(112,498,Colors.Lime); Expect(128,498,Colors.Cyan);
+                Expect(24,494,Colors.Black); Expect(44,494,Colors.White);
                 Expect(25,25,Color.Color8(24,36,54));
                 Expect(110,255,Colors.Red); Expect(110,360,Colors.Black); Expect(300,310,Colors.Lime);
                 Expect(520,245,Colors.Red); Expect(810,245,Colors.Blue);

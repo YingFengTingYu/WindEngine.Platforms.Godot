@@ -34,6 +34,7 @@ internal sealed partial class GodotGraphicsDriver : IGraphicsDriver, IAssetTextu
     public int PreferredBackBufferHeight { get; private set; }
     public bool IsFullScreen => Host.GetWindow().Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen;
     public bool SupportsRenderEffects => true;
+    public int MaxColorTargets => 4;
     public void SetPreferredBackBufferSize(int w, int h) => (PreferredBackBufferWidth, PreferredBackBufferHeight) = (w, h);
     public void ApplyScreenChanges() => Host.GetWindow().Size = new(PreferredBackBufferWidth, PreferredBackBufferHeight);
     public void SetFullScreen(bool value) => Host.GetWindow().Mode = value ? Window.ModeEnum.Fullscreen : Window.ModeEnum.Windowed;

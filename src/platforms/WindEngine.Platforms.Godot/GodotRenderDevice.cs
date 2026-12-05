@@ -14,7 +14,9 @@ internal sealed class GodotRenderDevice(GodotGraphicsDriver driver) : TriangleBa
     private readonly ConditionalWeakTable<RenderEffectPass, Shader> effects = new();
     private readonly Dictionary<(Shader, int), ShaderMaterial> baseMaterials = new();
     private readonly Dictionary<string, Shader> effectAssets = new();
+    private readonly HashSet<Shader> multiOutput = new();
     private Shader activeShader;
+    private IReadOnlyDictionary<string, Image> namedTextures;
     private RenderEffectParameterSnapshot parameters;
     private Texture2D texture;
     private int mode;
@@ -44,6 +46,8 @@ internal sealed class GodotRenderDevice(GodotGraphicsDriver driver) : TriangleBa
                 GD.PushWarning($"Missing Godot shader for WindFX {definition.WindFx.Name}: {path}");
                 return new UnsupportedRenderEffectPass(pass, null, null);
             }
+            if (shader.GetShaderUniformList().Any(entry => entry.AsGodotDictionary()["name"].AsString() == "wind_output"))
+                multiOutput.Add(shader);
             effectAssets.Add(key, shader);
         }
         var compiled = new DeviceRenderEffectPass(pass, null, null);
@@ -55,6 +59,7 @@ internal sealed class GodotRenderDevice(GodotGraphicsDriver driver) : TriangleBa
         Flush();
         activeShader = pass != null && effects.TryGetValue(pass, out var s) ? s : null;
         parameters = snapshot;
+        namedTextures = pass?.NamedTextures;
     }
     public override void SetCurrentContext(HRenderContext context)
     {
@@ -66,10 +71,19 @@ internal sealed class GodotRenderDevice(GodotGraphicsDriver driver) : TriangleBa
     {
         Flush();
         var mat = MaterialFor(null, Replace);
-        driver.CanvasDrawn(driver.Target);
-        var item = driver.Target.Next(driver.Frame, mat, null);
-        RS.CanvasItemAddRect(item, new Rect2(0, 0, driver.ViewportWidth, driver.ViewportHeight), Premultiply(color.ToInt(), false));
+        var context = GetCurrentContext();
+        for (int slot = 0; slot < context.TargetCount; slot++)
+        {
+            var target = Surface(context, slot);
+            driver.CanvasDrawn(target);
+            var item = target.Next(driver.Frame, mat, null);
+            RS.CanvasItemAddRect(item, new Rect2(0, 0, driver.ViewportWidth, driver.ViewportHeight), Premultiply(color.ToInt(), false));
+        }
     }
+    private CanvasSurface Surface(HRenderContext context, int slot) =>
+        context.IsScreen ? driver.Screen : GodotGraphicsDriver.AsImage(context.GetTarget(slot)).Surface
+            ?? throw new InvalidOperationException("A Godot render target is required.");
+
     private static GColor Premultiply(uint rgba, bool add)
     {
         float a = (rgba >> 24) / 255f;
@@ -78,7 +92,7 @@ internal sealed class GodotRenderDevice(GodotGraphicsDriver driver) : TriangleBa
     private void Select(Image image, int drawMode, int vertices)
     {
         var next = image == null ? null : GodotGraphicsDriver.AsImage(image).Texture;
-        if (next != null && driver.Target.View?.GetTexture() == next) throw new InvalidOperationException("A target cannot sample itself.");
+        if (GetCurrentContext().ContainsTarget(image)) throw new InvalidOperationException("A target cannot sample itself.");
         if (next != texture || mode != drawMode || ReadsDestination(drawMode) || positions.Count + vertices > 32760) Flush();
         texture = next;
         mode = drawMode;
@@ -151,19 +165,29 @@ internal sealed class GodotRenderDevice(GodotGraphicsDriver driver) : TriangleBa
     {
         if (indices.Count == 0) return;
         var material = MaterialFor(mode == Replace ? null : activeShader, mode);
-        var target = driver.Target;
-        driver.CanvasDrawn(target);
-        if (ReadsDestination(mode))
-            RS.CanvasItemSetCopyToBackbuffer(target.Next(driver.Frame, material, null), true, default);
+        var context = GetCurrentContext();
         global::Godot.Vector4[] values = null;
         if (activeShader != null && mode != Replace)
         {
             values = new global::Godot.Vector4[RenderEffectParameterSnapshot.Capacity / 4];
             for (int i = 0; i < values.Length; i++) values[i] = new(parameters[4*i], parameters[4*i+1], parameters[4*i+2], parameters[4*i+3]);
         }
-        var item = target.Next(driver.Frame, material, texture, values);
-        RS.CanvasItemAddTriangleArray(item, CollectionsMarshal.AsSpan(indices), CollectionsMarshal.AsSpan(positions),
-            CollectionsMarshal.AsSpan(colors), CollectionsMarshal.AsSpan(uvs), ReadOnlySpan<int>.Empty, ReadOnlySpan<float>.Empty, texture?.GetRid() ?? default, -1);
+        if (values != null && namedTextures != null)
+            foreach (var image in namedTextures.Values)
+                if (context.ContainsTarget(image))
+                    throw new InvalidOperationException("Cannot sample an active render target.");
+        bool selectsOutput = activeShader != null && mode != Replace && multiOutput.Contains(activeShader);
+        int count = selectsOutput ? context.TargetCount : 1;
+        for (int slot = 0; slot < count; slot++)
+        {
+            var target = Surface(context, slot);
+            driver.CanvasDrawn(target);
+            if (ReadsDestination(mode))
+                RS.CanvasItemSetCopyToBackbuffer(target.Next(driver.Frame, material, null), true, default);
+            var item = target.Next(driver.Frame, material, texture, values, namedTextures, selectsOutput ? slot : -1);
+            RS.CanvasItemAddTriangleArray(item, CollectionsMarshal.AsSpan(indices), CollectionsMarshal.AsSpan(positions),
+                CollectionsMarshal.AsSpan(colors), CollectionsMarshal.AsSpan(uvs), ReadOnlySpan<int>.Empty, ReadOnlySpan<float>.Empty, texture?.GetRid() ?? default, -1);
+        }
         indices.Clear(); positions.Clear(); colors.Clear(); uvs.Clear();
     }
     public void Dispose()

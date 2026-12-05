@@ -22,23 +22,26 @@ internal sealed partial class GodotGraphicsDriver : IDynamicMeshDevice, ISkinned
     {
         public SubViewport View;
         public readonly List<MeshInstance3D> Instances = new();
-        public int Used;
+        public readonly List<MultiMeshInstance3D> Groups = new();
+        public int Used, UsedGroups;
     }
     private readonly List<Layer> layers = new();
     private int usedLayers;
     private Layer currentLayer;
     private CanvasSurface layerTarget;
-    private Shader meshShader;
+    private Shader meshShader, blendedMeshShader;
     private float clearDepth = 1f;
     public int MaxSkinJoints => 256;
     private static ArrayMesh Upload(ReadOnlySpan<MeshVertex3D> vertices, ReadOnlySpan<uint> indices, ReadOnlySpan<MeshSkinWeights> weights)
     {
+        var additive = new float[3 * vertices.Length];
         var pos = new global::Godot.Vector3[vertices.Length];
         var uv = new global::Godot.Vector2[vertices.Length];
         var color = new global::Godot.Color[vertices.Length];
         for (int i = 0; i < vertices.Length; i++)
         {
             var v = vertices[i];
+            additive[3*i] = v.Normal.X; additive[3*i+1] = v.Normal.Y; additive[3*i+2] = v.Normal.Z;
             pos[i] = new(v.Position.X,v.Position.Y,v.Position.Z);
             uv[i] = new(v.TexCoord.X,v.TexCoord.Y);
             color[i] = new(v.Color.X,v.Color.Y,v.Color.Z,v.Color.W);
@@ -48,7 +51,8 @@ internal sealed partial class GodotGraphicsDriver : IDynamicMeshDevice, ISkinned
         arrays[(int)Mesh.ArrayType.Vertex] = pos; arrays[(int)Mesh.ArrayType.TexUV] = uv;
         arrays[(int)Mesh.ArrayType.Color] = color;
         arrays[(int)Mesh.ArrayType.Index] = MemoryMarshal.Cast<uint,int>(indices).ToArray();
-        Mesh.ArrayFormat flags = 0;
+        arrays[(int)Mesh.ArrayType.Custom2] = additive;
+        Mesh.ArrayFormat flags = (Mesh.ArrayFormat)((long)Mesh.ArrayCustomFormat.RgbFloat << (int)Mesh.ArrayFormat.FormatCustom2Shift);
         if (!weights.IsEmpty)
         {
             var joints = new float[4 * vertices.Length];
@@ -60,7 +64,7 @@ internal sealed partial class GodotGraphicsDriver : IDynamicMeshDevice, ISkinned
                 amounts[o]=w.Weights.X; amounts[o+1]=w.Weights.Y; amounts[o+2]=w.Weights.Z; amounts[o+3]=w.Weights.W;
             }
             arrays[(int)Mesh.ArrayType.Custom0] = joints; arrays[(int)Mesh.ArrayType.Custom1] = amounts;
-            flags = (Mesh.ArrayFormat)(((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) |
+            flags |= (Mesh.ArrayFormat)(((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom0Shift) |
                 ((long)Mesh.ArrayCustomFormat.RgbaFloat << (int)Mesh.ArrayFormat.FormatCustom1Shift));
         }
         var result = new ArrayMesh();
@@ -96,7 +100,8 @@ internal sealed partial class GodotGraphicsDriver : IDynamicMeshDevice, ISkinned
         foreach (var l in layers)
         {
             for (int i = 0; i < l.Used; i++) { l.Instances[i].Visible = false; l.Instances[i].Mesh = null; }
-            l.Used = 0;
+            for (int i = 0; i < l.UsedGroups; i++) { l.Groups[i].Visible = false; l.Groups[i].Multimesh.Mesh = null; }
+            l.Used = l.UsedGroups = 0;
         }
         currentLayer = null; usedLayers = 0; clearDepth = 1;
     }
@@ -135,22 +140,70 @@ internal sealed partial class GodotGraphicsDriver : IDynamicMeshDevice, ISkinned
         => DrawGeometry(Owned(mesh), default, wvp, texture, tint, alphaCutoff);
     public void DrawSkinnedMesh(IStaticMesh mesh, ReadOnlySpan<Mat4> palette, in Mat4 wvp, Image texture, System.Numerics.Vector4 tint, float alphaCutoff = 0)
         => DrawGeometry(Owned(mesh), palette, wvp, texture, tint, alphaCutoff);
-    private void DrawGeometry(Geometry g, ReadOnlySpan<Mat4> palette, in Mat4 m, Image texture, System.Numerics.Vector4 tint, float cutoff)
+    public int MaxInstancesPerDraw => 256;
+    public void DrawInstances(IStaticMesh mesh, ReadOnlySpan<Mat4> worlds, in Mat4 viewProjection, Image texture, System.Numerics.Vector4 tint, float alphaCutoff = 0)
     {
+        var geometry = Owned(mesh);
+        while (!worlds.IsEmpty)
+        {
+            int count = Math.Min(worlds.Length, MaxInstancesPerDraw);
+            DrawGeometry(geometry, default, viewProjection, texture, tint, alphaCutoff, worlds[..count]);
+            worlds = worlds[count..];
+        }
+    }
+
+    private void DrawGeometry(Geometry g, ReadOnlySpan<Mat4> palette, in Mat4 m, Image texture, System.Numerics.Vector4 tint, float cutoff, ReadOnlySpan<Mat4> worlds = default)
+    {
+        if (!MeshMaterial3D.IsValidThreshold(cutoff)) throw new ArgumentOutOfRangeException(nameof(cutoff));
         MeshSkinWeights.ValidatePalette(palette, g.Joints);
         Device.Flush();
         var l = GetLayer();
-        if (l.Used == l.Instances.Count)
+        meshShader ??= new Shader { Code = GodotRenderDevice.Embedded("Mesh") };
+        GeometryInstance3D draw;
+        var bounds = new Aabb(new(-500000,-500000,-500000), new(1000000,1000000,1000000));
+        if (worlds.IsEmpty)
         {
-            meshShader ??= new Shader { Code = GodotRenderDevice.Embedded("Mesh") };
-            var instance = new MeshInstance3D { MaterialOverride = new ShaderMaterial { Shader = meshShader },
-                CustomAabb = new Aabb(new(-500000,-500000,-500000), new(1000000,1000000,1000000)),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            l.View.AddChild(instance); l.Instances.Add(instance);
+            if (l.Used == l.Instances.Count)
+            {
+                var next = new MeshInstance3D { MaterialOverride = new ShaderMaterial(), CustomAabb = bounds,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                l.View.AddChild(next);
+                l.Instances.Add(next);
+            }
+            var node = l.Instances[l.Used++];
+            node.Mesh = g.Mesh;
+            draw = node;
         }
-        var draw = l.Instances[l.Used++];
+        else
+        {
+            if (l.UsedGroups == l.Groups.Count)
+            {
+                var next = new MultiMeshInstance3D { MaterialOverride = new ShaderMaterial(), CustomAabb = bounds,
+                    CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Multimesh = new MultiMesh
+                    { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D } };
+                l.View.AddChild(next);
+                l.Groups.Add(next);
+            }
+            var node = l.Groups[l.UsedGroups++];
+            var group = node.Multimesh;
+            group.Mesh = g.Mesh;
+            if (group.InstanceCount < worlds.Length) group.InstanceCount = worlds.Length;
+            group.VisibleInstanceCount = worlds.Length;
+            for (int i = 0; i < worlds.Length; i++)
+            {
+                ref readonly var w = ref worlds[i];
+                group.SetInstanceTransform(i, new Transform3D(new global::Godot.Vector3(w.M11,w.M12,w.M13),
+                    new(w.M21,w.M22,w.M23), new(w.M31,w.M32,w.M33), new(w.M41,w.M42,w.M43)));
+            }
+            draw = node;
+        }
         var mat = (ShaderMaterial)draw.MaterialOverride;
-        draw.Mesh = g.Mesh; draw.Visible = true;
+        mat.Shader = cutoff == MeshMaterial3D.Blended ? blendedMeshShader ??= new Shader
+        {
+            Code = meshShader.Code.Replace("ALBEDO = color.rgb + emission;", "ALBEDO = color.a > 0.0 ? color.rgb * tint.a / color.a + emission : vec3(0.0); ALPHA = color.a;")
+        } : meshShader;
+        draw.Visible = true;
+        mat.SetShaderParameter("wind_instanced", !worlds.IsEmpty);
         mat.SetShaderParameter("wind_wvp", new Projection(new(m.M11,m.M12,m.M13,m.M14), new(m.M21,m.M22,m.M23,m.M24),
             new(m.M31,m.M32,m.M33,m.M34), new(m.M41,m.M42,m.M43,m.M44)));
         mat.SetShaderParameter("wind_tint", new GVec(tint.X,tint.Y,tint.Z,tint.W));
@@ -179,6 +232,6 @@ internal sealed partial class GodotGraphicsDriver : IDynamicMeshDevice, ISkinned
     {
         foreach (var l in layers)
             if (GodotObject.IsInstanceValid(l.View) && !l.View.IsQueuedForDeletion()) l.View.QueueFree();
-        layers.Clear(); meshShader?.Dispose();
+        layers.Clear(); blendedMeshShader?.Dispose(); meshShader?.Dispose();
     }
 }

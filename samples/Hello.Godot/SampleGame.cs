@@ -9,7 +9,12 @@ internal sealed class SampleGame : App
 {
     private Font title;
     private DeviceImage texture, canvas;
-    private Graphics offscreen;
+    private Graphics offscreen, multiple, geometrySurface;
+    private DeviceImage geometryTarget;
+    private LitMesh3D lit;
+    private DeviceImage first, second;
+    private RenderEffectDefinition multiDefinition;
+    private RenderEffect multi;
     private ResourceLease<RenderEffectDefinition> definition;
     private RenderEffect effect;
     private IStaticMesh near, far, skinned;
@@ -23,6 +28,15 @@ internal sealed class SampleGame : App
             new byte[] {255,0,0,255, 0,0,0,255});
         canvas = graphics.CreateRenderTarget(140,160);
         offscreen = Render.CreateGraphics(canvas);
+        first = graphics.CreateRenderTarget(8, 8);
+        second = graphics.CreateRenderTarget(8, 8);
+        multiple = Render.CreateGraphics(first, second);
+        using var input = typeof(SampleGame).Assembly.GetManifestResourceStream("TwoTargets.windfx");
+        using var bytes = new MemoryStream();
+        input.CopyTo(bytes);
+        multiDefinition = new RenderEffectDefinition();
+        if (!multiDefinition.LoadFromMemory(bytes.ToArray())) throw new InvalidDataException(multiDefinition.LastError);
+        multi = multiple.GetEffect(multiDefinition);
         definition = new SpineResources(Resources).TwoColor.Load();
         effect = Render.RenderDevice.GetEffect(definition.Value);
         effect.SetColor("DarkColor",new Color(0,255,0));
@@ -32,6 +46,9 @@ internal sealed class SampleGame : App
             new MeshVertex3D(new V3(.23f,-.35f,z),V3.UnitZ,V2.Zero,V4.One),
             new MeshVertex3D(new V3(0,.35f,z),V3.UnitZ,V2.Zero,V4.One) };
         uint[] indices = [0,1,2];
+        geometryTarget = graphics.CreateRenderTarget(64, 16);
+        geometrySurface = Render.CreateGraphics(geometryTarget);
+        lit = new LitMesh3D((IDynamicMeshDevice)graphics, Triangle(.3f), indices);
         near = meshes.CreateMesh(Triangle(.15f),indices); far = meshes.CreateMesh(Triangle(.82f),indices);
         var weight = new MeshSkinWeights(0,0,0,0,new V4(1,0,0,0));
         skinned = meshes.CreateSkinnedMesh(Triangle(.35f),indices,[weight,weight,weight],1);
@@ -49,6 +66,21 @@ internal sealed class SampleGame : App
             if (pass.IsDone) throw new InvalidOperationException("Spine shader unavailable.");
             g.DrawImage(texture,new Rect(240,240,140,160),new Rect(0,1,1,1));
         }
+        multi.SetTexture("DetailTexture", Render.WhiteImage);
+        using (var pass = new RenderEffectAutoState(multiple, multi))
+        {
+            if (pass.IsDone) throw new InvalidOperationException("TwoTargets shader unavailable.");
+            multiple.DrawImage(texture, new Rect(0, 0, 8, 8), new Rect(0, 1, 1, 1));
+        }
+        geometrySurface.Clear(Color.Black);
+        meshes.ClearDepth();
+        meshes.DrawInstances(near, [Matrix4x4.CreateTranslation(-.5f, 0, 0), Matrix4x4.CreateTranslation(.5f, 0, 0)],
+            Matrix4x4.Identity, null, new V4(0,1,1,1));
+        lit.Draw(Matrix4x4.Identity, Matrix4x4.Identity, new(texture,V4.One),
+            MeshLighting3D.Unlit with { Fog = new(V3.UnitY, new(0,0,-10), 0, 1) });
+        g.DrawImage(geometryTarget, 80, 490);
+        g.DrawImage(first, 20, 490);
+        g.DrawImage(second, 40, 490);
         meshes.ClearDepth();
         var shift = Matrix4x4.CreateTranslation(.10f,0,0);
         meshes.DrawMesh(near,shift,null,new V4(1,0,0,1));
@@ -62,5 +94,5 @@ internal sealed class SampleGame : App
         g.SetDrawMode(DrawMode.SourceAlphaDestinationAlpha); g.FillRect(144,438,32,26);
         g.SetDrawMode(DrawMode.Normal);
     }
-    protected override void OnDispose() { near?.Dispose(); far?.Dispose(); skinned?.Dispose(); canvas?.Dispose(); texture?.Dispose(); title?.Dispose(); definition?.Dispose(); }
+    protected override void OnDispose() { lit?.Dispose(); geometryTarget?.Dispose(); multiDefinition?.Dispose(); first?.Dispose(); second?.Dispose(); near?.Dispose(); far?.Dispose(); skinned?.Dispose(); canvas?.Dispose(); texture?.Dispose(); title?.Dispose(); definition?.Dispose(); }
 }

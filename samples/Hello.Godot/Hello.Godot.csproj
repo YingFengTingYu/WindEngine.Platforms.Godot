@@ -4,6 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="$(WindEngineSourceRoot)/tests/RenderEffectBlend/TwoTargets.windfx" LogicalName="TwoTargets.windfx" />
     <ProjectReference Include="../../src/platforms/WindEngine.Platforms.Godot/WindEngine.Platforms.Godot.csproj" />
     <ProjectReference Include="$(WindEngineSourceRoot)/src/animations/WindEngine.Spine/WindEngine.Spine.csproj" />
   </ItemGroup>
